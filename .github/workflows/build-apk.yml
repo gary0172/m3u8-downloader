@@ -34,6 +34,17 @@ jobs:
           echo "MainActivity: $MAIN_KT"
           cp android_overlay/MainActivity.kt "$MAIN_KT"
 
+      - name: 使用固定簽章金鑰（之後可直接覆蓋安裝更新）
+        run: |
+          mkdir -p ~/.android
+          cp android_overlay/debug.keystore ~/.android/debug.keystore
+
+      - name: 讀取版本號（pubspec 的 major.minor）
+        id: ver
+        run: |
+          V=$(grep -E '^version:' pubspec.yaml | sed -E 's/version: *([0-9]+\.[0-9]+).*/\1/')
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+
       - run: flutter pub get
 
       - run: flutter build apk --release
@@ -49,6 +60,6 @@ jobs:
       - name: 發佈 Release（手機可直接下載 APK）
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: M3U8 下載器 v1.0.${{ github.run_number }}
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: M3U8 下載器 v${{ steps.ver.outputs.v }}
           files: M3U8-Downloader.apk

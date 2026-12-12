@@ -7,23 +7,35 @@ import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'hls.dart';
+import 'settings.dart';
+import 'settings_page.dart';
 
-void main() => runApp(const App());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final settings = Settings();
+  await settings.load();
+  runApp(App(settings: settings));
+}
 
 class App extends StatelessWidget {
-  const App({super.key});
+  const App({super.key, required this.settings});
+  final Settings settings;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'M3U8 下載器',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        brightness: Brightness.dark,
-        useMaterial3: true,
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => MaterialApp(
+        title: 'M3U8 下載器',
+        themeMode: settings.themeMode,
+        theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+        darkTheme: ThemeData(
+          colorSchemeSeed: Colors.indigo,
+          brightness: Brightness.dark,
+          useMaterial3: true,
+        ),
+        home: HomePage(settings: settings),
       ),
-      home: const HomePage(),
     );
   }
 }
@@ -53,14 +65,14 @@ class DownloadTask {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, required this.settings});
+  final Settings settings;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
-  static const _native = MethodChannel('m3u8dl/native');
   final _url = TextEditingController();
   final _name = TextEditingController();
   final _referer = TextEditingController();
@@ -96,7 +108,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// 檢查「分享到本 App」的網址，或剪貼簿裡的 m3u8 網址
   Future<void> _checkIncoming() async {
     try {
-      final shared = await _native.invokeMethod<String>('getSharedText');
+      final shared = await nativeChannel.invokeMethod<String>('getSharedText');
       final u = _extractUrl(shared ?? '');
       if (u != null && mounted) {
         setState(() => _url.text = u);
@@ -245,13 +257,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onMerging: () => _update(() => t.state = TaskState.merging),
       );
       _update(() => t.state = TaskState.saving);
-      final shown = await _native.invokeMethod<String>('saveToDownloads', {
+      final tree = widget.settings.saveTree;
+      final fileName = '${t.name}.$ext';
+      final created =
+          await nativeChannel.invokeMethod<String>('saveToDownloads', {
         'path': out.path,
-        'name': '${t.name}.$ext',
+        'name': fileName,
         'mime': isMp4 ? 'video/mp4' : 'video/mp2t',
+        'treeUri': tree,
       });
       _update(() {
-        t.message = shown;
+        t.message = tree != null
+            ? '${folderLabel(tree)}/${created ?? fileName}'
+            : created;
         t.state = TaskState.done;
       });
     } catch (e) {
@@ -341,7 +359,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('M3U8 下載器')),
+      appBar: AppBar(
+        title: const Text('M3U8 下載器'),
+        actions: [
+          IconButton(
+            tooltip: '設定',
+            icon: const Icon(Icons.settings),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SettingsPage(settings: widget.settings),
+              ),
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -426,7 +458,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: Text(
-                '貼上 m3u8 網址後按「解析並下載」。\n下載期間請保持 App 在前景。\n檔案會存到 Download/M3U8 資料夾。',
+                '貼上 m3u8 網址後按「解析並下載」。\n下載期間請保持 App 在前景。\n儲存位置與主題可在右上角「設定」變更（預設 Download/M3U8）。',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),

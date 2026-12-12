@@ -7,13 +7,20 @@
 2. 到 repo 的 **Releases** 頁面，用手機下載 `M3U8-Downloader.apk` 並安裝（需允許「安裝未知應用程式」）。
 3. 也可在 **Actions → Build APK → Artifacts** 下載。
 
+## 版本紀錄
+- **v1.1**：新增儲存資料夾選擇、淺色/深色/跟隨系統主題；改用固定簽章金鑰，之後可直接覆蓋安裝更新（從 v1.0 升級需先解除安裝一次）
+- **v1.0**：初版
+
+版本規則：每次改版 minor +0.1（v1.1 → v1.2 …），在 `pubspec.yaml` 的 `version` 調整，Release tag 會自動跟著變。
+
 ## 功能
 - 貼上網址，或從瀏覽器「分享」文字網址到本 App；剪貼簿有 m3u8 時自動帶入
 - 自動解析 master playlist，可選畫質
 - 6 條並行下載、失敗自動重試
 - 支援 AES-128 加密（金鑰可直接取得時）、fMP4（輸出 `.mp4`）、`EXT-X-BYTERANGE`
 - 可設定 Referer / Cookie 等標頭
-- 輸出到 `Download/M3U8/`（Android 10+ 使用 MediaStore，無需儲存權限）
+- 儲存位置可在「設定」選擇任意資料夾，預設 `Download/M3U8/`
+- 主題可選跟隨系統 / 淺色 / 深色
 
 ## 輸出格式
 - 一般 TS 串流：合併成 `.ts`（VLC、MX Player、多數相簿可播放）
