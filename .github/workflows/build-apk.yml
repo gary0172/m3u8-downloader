@@ -32,7 +32,7 @@ jobs:
           cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           MAIN_KT=$(find android/app/src/main -name MainActivity.kt | head -n 1)
           echo "MainActivity: $MAIN_KT"
-          cp android_overlay/MainActivity.kt "$MAIN_KT"
+          cp android_overlay/*.kt "$(dirname "$MAIN_KT")/"
 
       - name: 使用固定簽章金鑰（之後可直接覆蓋安裝更新）
         run: |

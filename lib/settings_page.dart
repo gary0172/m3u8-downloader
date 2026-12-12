@@ -82,6 +82,27 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 24),
+              Text('背景下載', style: title),
+              const SizedBox(height: 8),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.battery_saver),
+                title: const Text('允許背景執行'),
+                subtitle: const Text('關閉電池最佳化，鎖屏長時間下載更穩定'),
+                trailing: FilledButton.tonal(
+                  onPressed: () async {
+                    final ok = await nativeChannel
+                            .invokeMethod<bool>('requestIgnoreBattery') ??
+                        false;
+                    if (ok && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已允許背景執行')));
+                    }
+                  },
+                  child: const Text('設定'),
+                ),
+              ),
+              const SizedBox(height: 24),
               Text('更新', style: title),
               const SizedBox(height: 8),
               FutureBuilder<PackageInfo>(

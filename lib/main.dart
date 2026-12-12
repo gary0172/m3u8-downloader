@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'hls.dart';
 import 'settings.dart';
@@ -210,6 +209,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     FocusScope.of(context).unfocus();
+    unawaited(_native('requestNotificationPermission'));
     setState(() => _parsing = true);
     final dl = HlsDownloader(_buildHeaders());
     var started = false;
@@ -242,7 +242,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _run(DownloadTask t, HlsDownloader dl, ParsedPlaylist pl) async {
-    await WakelockPlus.enable();
     final cache = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final work = Directory('${cache.path}/m3u8_$stamp');
@@ -256,13 +255,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         output: out,
         tmp: work,
         cancel: t.cancel,
-        onProgress: (d, total, b) => _update(() {
-          t.done = d;
-          t.bytes = b;
-        }),
-        onMerging: () => _update(() => t.state = TaskState.merging),
+        onProgress: (d, total, b) {
+          _update(() {
+            t.done = d;
+            t.bytes = b;
+          });
+          _syncService();
+        },
+        onMerging: () {
+          _update(() => t.state = TaskState.merging);
+          _syncService(force: true);
+        },
       );
       _update(() => t.state = TaskState.saving);
+      _syncService(force: true);
       final tree = widget.settings.saveTree;
       final fileName = '${t.name}.$ext';
       final created =
@@ -278,6 +284,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : created;
         t.state = TaskState.done;
       });
+      unawaited(_native('notifyDone', {'title': '下載完成', 'text': t.name}));
     } catch (e) {
       _update(() {
         if (t.cancel.cancelled) {
@@ -287,14 +294,68 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           t.message = e is PlatformException ? (e.message ?? '$e') : '$e';
         }
       });
+      if (t.state == TaskState.error) {
+        unawaited(_native('notifyDone', {
+          'title': '下載失敗',
+          'text': '${t.name}：${t.message}',
+        }));
+      }
     } finally {
       dl.close();
       try {
         if (work.existsSync()) work.deleteSync(recursive: true);
         if (out.existsSync()) out.deleteSync();
       } catch (_) {}
-      if (!_tasks.any((x) => x.active)) await WakelockPlus.disable();
+      _syncService(force: true);
     }
+  }
+
+  Future<void> _native(String method, [Object? args]) async {
+    try {
+      await nativeChannel.invokeMethod(method, args);
+    } catch (_) {}
+  }
+
+  bool _svcRunning = false;
+  DateTime _lastSvc = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// 依目前任務狀態啟動 / 更新 / 停止前景服務，讓下載在背景與鎖定螢幕時持續
+  void _syncService({bool force = false}) {
+    final active = _tasks.where((x) => x.active).toList();
+    if (active.isEmpty) {
+      if (_svcRunning) {
+        _svcRunning = false;
+        unawaited(_native('stopService'));
+      }
+      return;
+    }
+    final now = DateTime.now();
+    if (!force && now.difference(_lastSvc).inMilliseconds < 800) return;
+    _lastSvc = now;
+    final done = active.fold<int>(0, (s, x) => s + x.done);
+    final total = active.fold<int>(0, (s, x) => s + x.total);
+    final pct = total > 0 ? (done * 100 ~/ total) : -1;
+    final working = active.any((x) => x.state != TaskState.downloading);
+    final bytes = active.fold<int>(0, (s, x) => s + x.bytes);
+    // 展開通知時顯示每個任務的進度
+    final detail = active.map((x) {
+      switch (x.state) {
+        case TaskState.downloading:
+          final p = x.total > 0 ? x.done * 100 ~/ x.total : 0;
+          return '${x.name}：$p%（${x.done}/${x.total} 段 · ${_fmtBytes(x.bytes)}）';
+        case TaskState.merging:
+          return '${x.name}：合併分段中…';
+        default:
+          return '${x.name}：儲存中…';
+      }
+    }).join('\n');
+    unawaited(_native(_svcRunning ? 'updateService' : 'startService', {
+      'title': active.length == 1 ? active.first.name : '${active.length} 個下載任務',
+      'text': working ? '合併 / 儲存中…' : '下載中 $pct% · ${_fmtBytes(bytes)}',
+      'progress': working ? -1 : pct,
+      'detail': detail,
+    }));
+    _svcRunning = true;
   }
 
   String _fmtBytes(int b) {
@@ -464,7 +525,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: Text(
-                '貼上 m3u8 網址後按「解析並下載」。\n下載期間請保持 App 在前景。\n儲存位置與主題可在右上角「設定」變更（預設 Download/M3U8）。',
+                '貼上 m3u8 網址後按「解析並下載」。\n切到背景或鎖定螢幕也會持續下載。\n儲存位置與主題可在右上角「設定」變更（預設 Download/M3U8）。',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
