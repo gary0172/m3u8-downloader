@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 產生 Android 專案骨架並套用自訂檔案
+        run: |
+          flutter create --platforms=android --org com.gary --project-name m3u8_downloader --no-pub "$RUNNER_TEMP/scaffold"
+          rm -rf android
+          cp -r "$RUNNER_TEMP/scaffold/android" android
+          cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          MAIN_KT=$(find android/app/src/main -name MainActivity.kt | head -n 1)
+          echo "MainActivity: $MAIN_KT"
+          cp android_overlay/MainActivity.kt "$MAIN_KT"
+
+      - run: flutter pub get
+
+      - run: flutter build apk --release
+
+      - name: 整理 APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk M3U8-Downloader.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M3U8-Downloader-apk
+          path: M3U8-Downloader.apk
+
+      - name: 發佈 Release（手機可直接下載 APK）
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: M3U8 下載器 v1.0.${{ github.run_number }}
+          files: M3U8-Downloader.apk

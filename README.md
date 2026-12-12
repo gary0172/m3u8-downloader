@@ -1,0 +1,35 @@
+# M3U8 下載器（Android / Flutter）
+
+貼上 m3u8 網址即可下載的 Android App。
+
+## 取得 APK
+1. 推送到 `main` 後，GitHub Actions 會自動打包。
+2. 到 repo 的 **Releases** 頁面，用手機下載 `M3U8-Downloader.apk` 並安裝（需允許「安裝未知應用程式」）。
+3. 也可在 **Actions → Build APK → Artifacts** 下載。
+
+## 功能
+- 貼上網址，或從瀏覽器「分享」文字網址到本 App；剪貼簿有 m3u8 時自動帶入
+- 自動解析 master playlist，可選畫質
+- 6 條並行下載、失敗自動重試
+- 支援 AES-128 加密（金鑰可直接取得時）、fMP4（輸出 `.mp4`）、`EXT-X-BYTERANGE`
+- 可設定 Referer / Cookie 等標頭
+- 輸出到 `Download/M3U8/`（Android 10+ 使用 MediaStore，無需儲存權限）
+
+## 輸出格式
+- 一般 TS 串流：合併成 `.ts`（VLC、MX Player、多數相簿可播放）
+- fMP4 串流：輸出 `.mp4`
+
+## 限制
+- 不支援 DRM（Widevine / FairPlay / SAMPLE-AES）
+- 不支援直播（無 `#EXT-X-ENDLIST`）
+- 下載期間請保持 App 在前景（已啟用螢幕常亮）
+- 請只下載你有權取得的內容
+
+## 本機建置（選用）
+```bash
+flutter create --platforms=android --org com.gary --project-name m3u8_downloader --no-pub /tmp/scaffold
+cp -r /tmp/scaffold/android android
+cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+cp android_overlay/MainActivity.kt android/app/src/main/kotlin/com/gary/m3u8_downloader/MainActivity.kt
+flutter pub get && flutter build apk --release
+```

@@ -1,0 +1,439 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import 'hls.dart';
+
+void main() => runApp(const App());
+
+class App extends StatelessWidget {
+  const App({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'M3U8 下載器',
+      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
+      darkTheme: ThemeData(
+        colorSchemeSeed: Colors.indigo,
+        brightness: Brightness.dark,
+        useMaterial3: true,
+      ),
+      home: const HomePage(),
+    );
+  }
+}
+
+enum TaskState { downloading, merging, saving, done, error, cancelled }
+
+class DownloadTask {
+  DownloadTask(this.name, this.total);
+  final String name;
+  final int total;
+  final CancelFlag cancel = CancelFlag();
+  TaskState state = TaskState.downloading;
+  int done = 0;
+  int bytes = 0;
+  String? message;
+
+  bool get active =>
+      state == TaskState.downloading ||
+      state == TaskState.merging ||
+      state == TaskState.saving;
+
+  double? get progress {
+    if (state == TaskState.done) return 1;
+    if (state == TaskState.merging || state == TaskState.saving) return null;
+    return total > 0 ? done / total : 0;
+  }
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
+  static const _native = MethodChannel('m3u8dl/native');
+  final _url = TextEditingController();
+  final _name = TextEditingController();
+  final _referer = TextEditingController();
+  final _extra = TextEditingController();
+  final List<DownloadTask> _tasks = [];
+  bool _parsing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkIncoming();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _url.dispose();
+    _name.dispose();
+    _referer.dispose();
+    _extra.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkIncoming();
+  }
+
+  String? _extractUrl(String s) =>
+      RegExp(r'https?://[^\s<>"]+').firstMatch(s)?.group(0);
+
+  /// 檢查「分享到本 App」的網址，或剪貼簿裡的 m3u8 網址
+  Future<void> _checkIncoming() async {
+    try {
+      final shared = await _native.invokeMethod<String>('getSharedText');
+      final u = _extractUrl(shared ?? '');
+      if (u != null && mounted) {
+        setState(() => _url.text = u);
+        return;
+      }
+    } catch (_) {}
+    if (_url.text.isNotEmpty) return;
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final u = _extractUrl(clip?.text ?? '');
+      if (u != null && u.contains('.m3u8') && mounted) {
+        setState(() => _url.text = u);
+      }
+    } catch (_) {}
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  void _update(VoidCallback fn) {
+    if (mounted) setState(fn);
+  }
+
+  Map<String, String> _buildHeaders() {
+    final h = <String, String>{
+      'User-Agent':
+          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36',
+    };
+    final ref = _referer.text.trim();
+    if (ref.isNotEmpty) {
+      h['Referer'] = ref;
+      final u = Uri.tryParse(ref);
+      if (u != null && u.hasScheme && u.host.isNotEmpty) {
+        h['Origin'] = '${u.scheme}://${u.host}';
+      }
+    }
+    for (final line in _extra.text.split('\n')) {
+      final i = line.indexOf(':');
+      if (i > 0) h[line.substring(0, i).trim()] = line.substring(i + 1).trim();
+    }
+    return h;
+  }
+
+  String _safeName(String s) =>
+      s.replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_').replaceAll(RegExp(r'^_+|_+$'), '');
+
+  String _deriveName(Uri uri) {
+    var base = uri.pathSegments.isNotEmpty ? uri.pathSegments.last : '';
+    final dot = base.lastIndexOf('.');
+    if (dot > 0) base = base.substring(0, dot);
+    const generic = {'index', 'playlist', 'master', 'video', 'stream', ''};
+    if (generic.contains(base.toLowerCase())) base = uri.host;
+    final n = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final stamp =
+        '${n.year}${two(n.month)}${two(n.day)}_${two(n.hour)}${two(n.minute)}${two(n.second)}';
+    return '${base}_$stamp';
+  }
+
+  Future<Variant?> _pickVariant(List<Variant> vs) {
+    return showModalBottomSheet<Variant>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(
+              title: Text('選擇畫質',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            for (final v in vs)
+              ListTile(
+                leading: const Icon(Icons.high_quality),
+                title: Text(v.label),
+                onTap: () => Navigator.pop(ctx, v),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _start() async {
+    final text = _url.text.trim();
+    final uri = Uri.tryParse(_extractUrl(text) ?? text);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+      _toast('請輸入有效的 http(s) 網址');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _parsing = true);
+    final dl = HlsDownloader(_buildHeaders());
+    var started = false;
+    try {
+      var pl = await dl.fetchPlaylist(uri);
+      if (pl.isMaster) {
+        final vs = [...pl.variants]
+          ..sort((a, b) => b.bandwidth.compareTo(a.bandwidth));
+        final picked = vs.length == 1 ? vs.first : await _pickVariant(vs);
+        if (picked == null) return;
+        pl = await dl.fetchPlaylist(picked.uri);
+        if (pl.isMaster) throw HlsException('播放清單巢狀層數過多');
+      }
+      if (pl.segments.isEmpty) throw HlsException('播放清單內沒有任何分段');
+      if (pl.isLive) {
+        throw HlsException('這是直播串流（沒有 #EXT-X-ENDLIST），無法完整下載');
+      }
+      final custom = _safeName(_name.text.trim());
+      final name = custom.isNotEmpty ? custom : _safeName(_deriveName(uri));
+      final task = DownloadTask(name, pl.segments.length);
+      setState(() => _tasks.insert(0, task));
+      started = true;
+      unawaited(_run(task, dl, pl));
+    } catch (e) {
+      _toast('$e');
+    } finally {
+      if (!started) dl.close();
+      if (mounted) setState(() => _parsing = false);
+    }
+  }
+
+  Future<void> _run(DownloadTask t, HlsDownloader dl, ParsedPlaylist pl) async {
+    await WakelockPlus.enable();
+    final cache = await getTemporaryDirectory();
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final work = Directory('${cache.path}/m3u8_$stamp');
+    final isMp4 = pl.init != null;
+    final ext = isMp4 ? 'mp4' : 'ts';
+    final out = File('${cache.path}/out_$stamp.$ext');
+    try {
+      await dl.download(
+        segments: pl.segments,
+        init: pl.init,
+        output: out,
+        tmp: work,
+        cancel: t.cancel,
+        onProgress: (d, total, b) => _update(() {
+          t.done = d;
+          t.bytes = b;
+        }),
+        onMerging: () => _update(() => t.state = TaskState.merging),
+      );
+      _update(() => t.state = TaskState.saving);
+      final shown = await _native.invokeMethod<String>('saveToDownloads', {
+        'path': out.path,
+        'name': '${t.name}.$ext',
+        'mime': isMp4 ? 'video/mp4' : 'video/mp2t',
+      });
+      _update(() {
+        t.message = shown;
+        t.state = TaskState.done;
+      });
+    } catch (e) {
+      _update(() {
+        if (t.cancel.cancelled) {
+          t.state = TaskState.cancelled;
+        } else {
+          t.state = TaskState.error;
+          t.message = e is PlatformException ? (e.message ?? '$e') : '$e';
+        }
+      });
+    } finally {
+      dl.close();
+      try {
+        if (work.existsSync()) work.deleteSync(recursive: true);
+        if (out.existsSync()) out.deleteSync();
+      } catch (_) {}
+      if (!_tasks.any((x) => x.active)) await WakelockPlus.disable();
+    }
+  }
+
+  String _fmtBytes(int b) {
+    if (b >= 1 << 30) return '${(b / (1 << 30)).toStringAsFixed(2)} GB';
+    if (b >= 1 << 20) return '${(b / (1 << 20)).toStringAsFixed(1)} MB';
+    return '${(b / 1024).toStringAsFixed(0)} KB';
+  }
+
+  String _status(DownloadTask t) {
+    switch (t.state) {
+      case TaskState.downloading:
+        return t.cancel.cancelled
+            ? '取消中…'
+            : '下載中 ${t.done}/${t.total} · ${_fmtBytes(t.bytes)}';
+      case TaskState.merging:
+        return '合併分段中…';
+      case TaskState.saving:
+        return '儲存到 Download…';
+      case TaskState.done:
+        return '完成 · ${_fmtBytes(t.bytes)}\n已儲存：${t.message ?? 'Download/M3U8'}';
+      case TaskState.error:
+        return '失敗：${t.message}';
+      case TaskState.cancelled:
+        return '已取消';
+    }
+  }
+
+  Widget _taskCard(DownloadTask t) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(t.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  if (t.active || t.state == TaskState.done)
+                    LinearProgressIndicator(value: t.progress),
+                  const SizedBox(height: 6),
+                  Text(_status(t), style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+            ),
+            if (t.active)
+              IconButton(
+                tooltip: '取消',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => t.cancel.cancelled = true),
+              )
+            else
+              IconButton(
+                tooltip: '移除',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => setState(() => _tasks.remove(t)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('M3U8 下載器')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _url,
+            keyboardType: TextInputType.url,
+            minLines: 1,
+            maxLines: 3,
+            decoration: InputDecoration(
+              labelText: 'm3u8 網址',
+              border: const OutlineInputBorder(),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '貼上',
+                    icon: const Icon(Icons.content_paste),
+                    onPressed: () async {
+                      final c = await Clipboard.getData(Clipboard.kTextPlain);
+                      final t = c?.text;
+                      if (t != null) {
+                        setState(() => _url.text = _extractUrl(t) ?? t.trim());
+                      }
+                    },
+                  ),
+                  IconButton(
+                    tooltip: '清除',
+                    icon: const Icon(Icons.clear),
+                    onPressed: () => setState(_url.clear),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(
+              labelText: '檔名（可留空，自動產生）',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          ExpansionTile(
+            title: const Text('進階（Referer / 自訂標頭）'),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            children: [
+              TextField(
+                controller: _referer,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: 'Referer（來源網頁網址）',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _extra,
+                minLines: 2,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  labelText: '其他標頭，每行一個，例如 Cookie: a=b',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FilledButton.icon(
+            onPressed: _parsing ? null : _start,
+            icon: _parsing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.download),
+            label: Text(_parsing ? '解析中…' : '解析並下載'),
+          ),
+          const SizedBox(height: 16),
+          if (_tasks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32),
+              child: Text(
+                '貼上 m3u8 網址後按「解析並下載」。\n下載期間請保持 App 在前景。\n檔案會存到 Download/M3U8 資料夾。',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          for (final t in _tasks) _taskCard(t),
+        ],
+      ),
+    );
+  }
+}
