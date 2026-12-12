@@ -15,12 +15,22 @@ class Settings extends ChangeNotifier {
   /// 啟動時自動檢查 GitHub 更新
   bool autoCheckUpdate = true;
 
+  /// TS 串流下載後自動轉成 MP4（快轉不會出現馬賽克）
+  bool outputMp4 = true;
+
+  void setOutputMp4(bool v) {
+    outputMp4 = v;
+    _p.setBool('outputMp4', v);
+    notifyListeners();
+  }
+
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     final i = (_p.getInt('theme') ?? 0).clamp(0, 2).toInt();
     themeMode = ThemeMode.values[i]; // system, light, dark
     saveTree = _p.getString('saveTree');
     autoCheckUpdate = _p.getBool('autoUpdate') ?? true;
+    outputMp4 = _p.getBool('outputMp4') ?? true;
   }
 
   void setAutoCheck(bool v) {

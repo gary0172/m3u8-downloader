@@ -40,7 +40,7 @@ class App extends StatelessWidget {
   }
 }
 
-enum TaskState { downloading, merging, saving, done, error, cancelled }
+enum TaskState { downloading, merging, converting, saving, done, error, cancelled }
 
 class DownloadTask {
   DownloadTask(this.name, this.total);
@@ -52,15 +52,19 @@ class DownloadTask {
   int bytes = 0;
   String? message;
 
+  /// 附加說明（例如 MP4 轉檔失敗改存 TS）
+  String? note;
+
   bool get active =>
       state == TaskState.downloading ||
       state == TaskState.merging ||
+      state == TaskState.converting ||
       state == TaskState.saving;
 
   double? get progress {
     if (state == TaskState.done) return 1;
-    if (state == TaskState.merging || state == TaskState.saving) return null;
-    return total > 0 ? done / total : 0;
+    if (state == TaskState.downloading) return total > 0 ? done / total : 0;
+    return null;
   }
 }
 
@@ -245,9 +249,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final cache = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final work = Directory('${cache.path}/m3u8_$stamp');
-    final isMp4 = pl.init != null;
-    final ext = isMp4 ? 'mp4' : 'ts';
-    final out = File('${cache.path}/out_$stamp.$ext');
+    var isMp4 = pl.init != null;
+    final out = File('${cache.path}/out_$stamp.${isMp4 ? 'mp4' : 'ts'}');
+    final converted = File('${cache.path}/out_${stamp}_remux.mp4');
+    var saveFile = out;
     try {
       await dl.download(
         segments: pl.segments,
@@ -267,13 +272,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _syncService(force: true);
         },
       );
+
+      // TS → MP4 重新封裝（寫入關鍵影格索引，解決快轉灰畫面）
+      if (!isMp4 && widget.settings.outputMp4 && !t.cancel.cancelled) {
+        _update(() => t.state = TaskState.converting);
+        _syncService(force: true);
+        try {
+          await nativeChannel.invokeMethod('remuxToMp4', {
+            'src': out.path,
+            'dst': converted.path,
+          });
+          saveFile = converted;
+          isMp4 = true;
+          try {
+            out.deleteSync(); // 釋放空間
+          } catch (_) {}
+        } on PlatformException catch (e) {
+          t.note = 'MP4 轉檔失敗（${e.message}），已改存 TS';
+        }
+      }
+      if (t.cancel.cancelled) throw HlsException('已取消');
+
       _update(() => t.state = TaskState.saving);
       _syncService(force: true);
       final tree = widget.settings.saveTree;
-      final fileName = '${t.name}.$ext';
+      final fileName = '${t.name}.${isMp4 ? 'mp4' : 'ts'}';
       final created =
           await nativeChannel.invokeMethod<String>('saveToDownloads', {
-        'path': out.path,
+        'path': saveFile.path,
         'name': fileName,
         'mime': isMp4 ? 'video/mp4' : 'video/mp2t',
         'treeUri': tree,
@@ -305,6 +331,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       try {
         if (work.existsSync()) work.deleteSync(recursive: true);
         if (out.existsSync()) out.deleteSync();
+        if (converted.existsSync()) converted.deleteSync();
       } catch (_) {}
       _syncService(force: true);
     }
@@ -345,13 +372,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           return '${x.name}：$p%（${x.done}/${x.total} 段 · ${_fmtBytes(x.bytes)}）';
         case TaskState.merging:
           return '${x.name}：合併分段中…';
+        case TaskState.converting:
+          return '${x.name}：轉換為 MP4…';
         default:
           return '${x.name}：儲存中…';
       }
     }).join('\n');
     unawaited(_native(_svcRunning ? 'updateService' : 'startService', {
       'title': active.length == 1 ? active.first.name : '${active.length} 個下載任務',
-      'text': working ? '合併 / 儲存中…' : '下載中 $pct% · ${_fmtBytes(bytes)}',
+      'text': working ? '合併 / 轉檔 / 儲存中…' : '下載中 $pct% · ${_fmtBytes(bytes)}',
       'progress': working ? -1 : pct,
       'detail': detail,
     }));
@@ -372,10 +401,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : '下載中 ${t.done}/${t.total} · ${_fmtBytes(t.bytes)}';
       case TaskState.merging:
         return '合併分段中…';
+      case TaskState.converting:
+        return '轉換為 MP4…';
       case TaskState.saving:
-        return '儲存到 Download…';
+        return '儲存中…';
       case TaskState.done:
-        return '完成 · ${_fmtBytes(t.bytes)}\n已儲存：${t.message ?? 'Download/M3U8'}';
+        return '完成 · ${_fmtBytes(t.bytes)}\n已儲存：${t.message ?? 'Download/M3U8'}'
+            '${t.note != null ? '\n⚠ ${t.note}' : ''}';
       case TaskState.error:
         return '失敗：${t.message}';
       case TaskState.cancelled:

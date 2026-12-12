@@ -127,6 +127,25 @@ object NativeBridge {
                         }
                     }
 
+                    "remuxToMp4" -> {
+                        val src = call.argument<String>("src")
+                        val dst = call.argument<String>("dst")
+                        if (src == null || dst == null) {
+                            result.error("BAD_ARGS", "缺少參數", null)
+                        } else {
+                            thread {
+                                try {
+                                    Remuxer.remux(src, dst)
+                                    main.post { result.success(true) }
+                                } catch (e: Throwable) {
+                                    main.post {
+                                        result.error("REMUX_FAILED", e.message ?: e.javaClass.simpleName, null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     "saveToDownloads" -> {
                         val path = call.argument<String>("path")
                         val name = call.argument<String>("name")

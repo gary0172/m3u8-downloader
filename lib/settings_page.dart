@@ -56,6 +56,32 @@ class SettingsPage extends StatelessWidget {
                 onSelectionChanged: (s) => settings.setTheme(s.first),
               ),
               const SizedBox(height: 24),
+              Text('輸出格式', style: title),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.movie),
+                    label: Text('MP4（建議）'),
+                  ),
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.video_file_outlined),
+                    label: Text('保留原始 TS'),
+                  ),
+                ],
+                selected: {settings.outputMp4},
+                onSelectionChanged: (s) => settings.setOutputMp4(s.first),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                settings.outputMp4
+                    ? '下載完自動轉成 MP4（不重新編碼、畫質不變），快轉不會出現灰畫面 / 馬賽克；轉檔失敗會自動改存 TS。'
+                    : '直接儲存合併後的 TS，速度最快，但快轉時可能短暫出現灰畫面 / 馬賽克。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 24),
               Text('儲存位置', style: title),
               const SizedBox(height: 8),
               Card(
