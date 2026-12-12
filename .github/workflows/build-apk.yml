@@ -62,4 +62,5 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.v }}
           name: M3U8 下載器 v${{ steps.ver.outputs.v }}
+          body_path: RELEASE_NOTES.md
           files: M3U8-Downloader.apk

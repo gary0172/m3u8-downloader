@@ -91,6 +91,22 @@ class MainActivity : FlutterActivity() {
                             startActivityForResult(i, pickFolderCode)
                         }
                     }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url == null) {
+                            result.error("BAD_ARGS", "缺少網址", null)
+                        } else {
+                            try {
+                                startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("OPEN_FAILED", "無法開啟連結：${e.message}", null)
+                            }
+                        }
+                    }
                     "saveToDownloads" -> {
                         val path = call.argument<String>("path")
                         val name = call.argument<String>("name")

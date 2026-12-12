@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:package_info_plus/package_info_plus.dart';
+
 import 'settings.dart';
+import 'updater.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.settings});
@@ -77,6 +80,29 @@ class SettingsPage extends StatelessWidget {
                       child: const Text('恢復預設'),
                     ),
                 ],
+              ),
+              const SizedBox(height: 24),
+              Text('更新', style: title),
+              const SizedBox(height: 8),
+              FutureBuilder<PackageInfo>(
+                future: PackageInfo.fromPlatform(),
+                builder: (context, snap) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.system_update),
+                  title: Text(
+                      '目前版本 v${snap.hasData ? shortVersion(snap.data!.version) : '…'}'),
+                  trailing: FilledButton.tonal(
+                    onPressed: () => checkForUpdate(context, manual: true),
+                    child: const Text('檢查更新'),
+                  ),
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('啟動時自動檢查更新'),
+                subtitle: const Text('從 GitHub Releases 取得最新版'),
+                value: settings.autoCheckUpdate,
+                onChanged: settings.setAutoCheck,
               ),
             ],
           );

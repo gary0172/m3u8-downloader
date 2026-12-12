@@ -12,11 +12,21 @@ class Settings extends ChangeNotifier {
   /// 使用者選的儲存資料夾（SAF tree URI）；null = 預設 Download/M3U8
   String? saveTree;
 
+  /// 啟動時自動檢查 GitHub 更新
+  bool autoCheckUpdate = true;
+
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     final i = (_p.getInt('theme') ?? 0).clamp(0, 2).toInt();
     themeMode = ThemeMode.values[i]; // system, light, dark
     saveTree = _p.getString('saveTree');
+    autoCheckUpdate = _p.getBool('autoUpdate') ?? true;
+  }
+
+  void setAutoCheck(bool v) {
+    autoCheckUpdate = v;
+    _p.setBool('autoUpdate', v);
+    notifyListeners();
   }
 
   void setTheme(ThemeMode m) {
