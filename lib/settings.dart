@@ -18,6 +18,38 @@ class Settings extends ChangeNotifier {
   /// TS 串流下載後自動轉成 MP4（快轉不會出現馬賽克）
   bool outputMp4 = true;
 
+  /// 外部 App 呼叫紀錄（最新在前，最多 20 筆），用於確認對方傳了什麼
+  List<String> intentLogs = [];
+
+  Future<void> addIntentLog(Map<String, dynamic> m) async {
+    final n = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final b = StringBuffer(
+        '${n.year}-${two(n.month)}-${two(n.day)} ${two(n.hour)}:${two(n.minute)}:${two(n.second)}\n');
+    for (final k in ['from', 'action', 'type', 'data', 'component', 'url', 'title']) {
+      if (m[k] != null) b.writeln('$k: ${m[k]}');
+    }
+    final h = m['headers'] as Map? ?? {};
+    if (h.isNotEmpty) {
+      b.writeln('headers:');
+      h.forEach((k, v) => b.writeln('  $k: $v'));
+    }
+    final ex = m['extras'] as Map? ?? {};
+    if (ex.isNotEmpty) {
+      b.writeln('extras:');
+      ex.forEach((k, v) => b.writeln('  $k = $v'));
+    }
+    intentLogs = [b.toString().trimRight(), ...intentLogs].take(20).toList();
+    await _p.setStringList('intentLogs', intentLogs);
+    notifyListeners();
+  }
+
+  void clearIntentLogs() {
+    intentLogs = [];
+    _p.remove('intentLogs');
+    notifyListeners();
+  }
+
   void setOutputMp4(bool v) {
     outputMp4 = v;
     _p.setBool('outputMp4', v);
@@ -31,6 +63,7 @@ class Settings extends ChangeNotifier {
     saveTree = _p.getString('saveTree');
     autoCheckUpdate = _p.getBool('autoUpdate') ?? true;
     outputMp4 = _p.getBool('outputMp4') ?? true;
+    intentLogs = _p.getStringList('intentLogs') ?? [];
   }
 
   void setAutoCheck(bool v) {

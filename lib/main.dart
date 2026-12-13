@@ -114,14 +114,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String? _extractUrl(String s) =>
       RegExp(r'https?://[^\s<>"]+').firstMatch(s)?.group(0);
 
-  /// 檢查「分享到本 App」的網址，或剪貼簿裡的 m3u8 網址
+  /// 檢查其他 App 傳進來的連結（分享 / 外部下載器呼叫），或剪貼簿裡的 m3u8 網址
   Future<void> _checkIncoming() async {
     try {
-      final shared = await nativeChannel.invokeMethod<String>('getSharedText');
-      final u = _extractUrl(shared ?? '');
-      if (u != null && mounted) {
-        setState(() => _url.text = u);
-        return;
+      final m = await nativeChannel
+          .invokeMapMethod<String, dynamic>('getIncoming');
+      if (m != null) {
+        await widget.settings.addIntentLog(m);
+        if (_applyIncoming(m)) return;
       }
     } catch (_) {}
     if (_url.text.isNotEmpty) return;
@@ -132,6 +132,36 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         setState(() => _url.text = u);
       }
     } catch (_) {}
+  }
+
+  /// 把外部 App 傳來的網址、標題、標頭帶入欄位；回傳是否有取得網址
+  bool _applyIncoming(Map<String, dynamic> m) {
+    final u = (m['url'] as String?) ??
+        _extractUrl('${m['data'] ?? ''}') ??
+        _extractUrl('${m['extras'] ?? ''}');
+    if (u == null || !mounted) return false;
+    final headers = Map<String, dynamic>.from(m['headers'] as Map? ?? {});
+    String? referer;
+    final extra = <String>[];
+    headers.forEach((k, v) {
+      if (k.toLowerCase() == 'referer') {
+        referer = '$v';
+      } else {
+        extra.add('$k: $v');
+      }
+    });
+    final title = (m['title'] as String?)?.trim();
+    setState(() {
+      _url.text = u;
+      if (referer != null) _referer.text = referer!;
+      if (extra.isNotEmpty) _extra.text = extra.join('\n');
+      if (title != null && title.isNotEmpty) _name.text = _safeName(title);
+    });
+    final from = (m['from'] as String?)?.replaceFirst('android-app://', '');
+    final hint = u.toLowerCase().contains('.mpd') ? '（MPD 目前不支援）' : '';
+    _toast('已接收連結${from != null ? '（來自 $from）' : ''}$hint'
+        '${headers.isNotEmpty ? '，含 ${headers.length} 個標頭' : ''}');
+    return true;
   }
 
   void _toast(String msg) {

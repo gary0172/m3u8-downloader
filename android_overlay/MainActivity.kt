@@ -22,7 +22,8 @@ class MainActivity : FlutterActivity() {
         const val ASK_NOTIFICATION = 4343
 
         var current: MainActivity? = null
-        var sharedText: String? = null
+        /** 其他 App 傳進來、尚未被 Flutter 讀取的資料 */
+        var incoming: Map<String, Any?>? = null
         var pendingPick: MethodChannel.Result? = null
 
         fun destroyEngine() {
@@ -65,11 +66,8 @@ class MainActivity : FlutterActivity() {
 
     private fun captureShared(i: Intent?) {
         if (i == null) return
-        if (i.action == Intent.ACTION_SEND && i.type == "text/plain") {
-            sharedText = i.getStringExtra(Intent.EXTRA_TEXT)
-        } else if (i.action == Intent.ACTION_VIEW) {
-            sharedText = i.dataString
-        }
+        val from = try { referrer?.toString() } catch (_: Exception) { null }
+        IntentParser.parse(i, from)?.let { incoming = it }
     }
 
     fun pickFolder(result: MethodChannel.Result) {

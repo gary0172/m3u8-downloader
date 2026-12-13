@@ -10,6 +10,9 @@ import 'settings.dart';
 
 const githubRepo = 'gary0172/m3u8-downloader';
 
+/// 打包時以 --dart-define=FLAVOR=lj 產生「LJ 相容版」
+const isLjFlavor = String.fromEnvironment('FLAVOR') == 'lj';
+
 class UpdateException implements Exception {
   UpdateException(this.message);
   final String message;
@@ -63,7 +66,9 @@ Future<UpdateInfo> fetchLatestRelease() async {
   String? apk;
   for (final a in (j['assets'] as List? ?? const [])) {
     final m = a as Map<String, dynamic>;
-    if ((m['name'] as String? ?? '').toLowerCase().endsWith('.apk')) {
+    final name = (m['name'] as String? ?? '').toLowerCase();
+    // 一般版下載一般 APK，LJ 相容版下載 -LJ.apk，避免裝錯版本
+    if (name.endsWith('.apk') && name.contains('-lj') == isLjFlavor) {
       apk = m['browser_download_url'] as String?;
       break;
     }

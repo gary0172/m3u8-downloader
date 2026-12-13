@@ -29,9 +29,9 @@ object NativeBridge {
         MethodChannel(engine.dartExecutor.binaryMessenger, "m3u8dl/native")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getSharedText" -> {
-                        result.success(MainActivity.sharedText)
-                        MainActivity.sharedText = null
+                    "getIncoming" -> {
+                        result.success(MainActivity.incoming)
+                        MainActivity.incoming = null
                     }
 
                     "pickFolder" -> {

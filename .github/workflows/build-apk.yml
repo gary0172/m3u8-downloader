@@ -52,10 +52,23 @@ jobs:
       - name: 整理 APK
         run: cp build/app/outputs/flutter-apk/app-release.apk M3U8-Downloader.apk
 
+      - name: 打包 LJ 相容版（套件名稱改為 LJ 影片下載器的，讓寫死 LJ 的 App 能呼叫）
+        run: |
+          G=android/app/build.gradle.kts
+          [ -f "$G" ] || G=android/app/build.gradle
+          sed -i -E 's/(applicationId[ =]*)"com\.gary\.m3u8_downloader"/\1"com.leavjenn.m3u8downloader"/' "$G"
+          grep -n applicationId "$G"
+          grep -q 'com.leavjenn.m3u8downloader' "$G"
+          sed -i 's/android:label="M3U8 下載器"/android:label="M3U8 下載器 LJ相容"/' android/app/src/main/AndroidManifest.xml
+          flutter build apk --release --dart-define=FLAVOR=lj
+          cp build/app/outputs/flutter-apk/app-release.apk M3U8-Downloader-LJ.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: M3U8-Downloader-apk
-          path: M3U8-Downloader.apk
+          path: |
+            M3U8-Downloader.apk
+            M3U8-Downloader-LJ.apk
 
       - name: 發佈 Release（手機可直接下載 APK）
         uses: softprops/action-gh-release@v2
@@ -63,4 +76,6 @@ jobs:
           tag_name: v${{ steps.ver.outputs.v }}
           name: M3U8 下載器 v${{ steps.ver.outputs.v }}
           body_path: RELEASE_NOTES.md
-          files: M3U8-Downloader.apk
+          files: |
+            M3U8-Downloader.apk
+            M3U8-Downloader-LJ.apk

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'intent_log_page.dart';
 import 'settings.dart';
 import 'updater.dart';
 
@@ -129,6 +130,24 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
+              Text('外部 App 連動', style: title),
+              const SizedBox(height: 8),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.receipt_long),
+                title: const Text('接收紀錄'),
+                subtitle: Text(settings.intentLogs.isEmpty
+                    ? '查看其他 App 傳入的連結與標頭'
+                    : '共 ${settings.intentLogs.length} 筆'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => IntentLogPage(settings: settings),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
               Text('更新', style: title),
               const SizedBox(height: 8),
               FutureBuilder<PackageInfo>(
@@ -137,7 +156,8 @@ class SettingsPage extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.system_update),
                   title: Text(
-                      '目前版本 v${snap.hasData ? shortVersion(snap.data!.version) : '…'}'),
+                      '目前版本 v${snap.hasData ? shortVersion(snap.data!.version) : '…'}'
+                      '${isLjFlavor ? '（LJ 相容版）' : ''}'),
                   trailing: FilledButton.tonal(
                     onPressed: () => checkForUpdate(context, manual: true),
                     child: const Text('檢查更新'),
