@@ -8,6 +8,7 @@
 3. 也可在 **Actions → Build APK → Artifacts** 下載。
 
 ## 版本紀錄
+- **v1.6**：LJ 相容版桌面名稱改為「M3U8 下載器」
 - **v1.5**：外部 App 連動（通用 intent 接收、LJ 相容版 APK、接收紀錄）
 - **v1.4**：TS 自動轉 MP4（MediaExtractor + MediaMuxer 重新封裝），修正快轉灰畫面；新增輸出格式設定
 - **v1.3**：背景下載（前景服務 + 通知進度），鎖屏 / 切 App / 滑掉 App 都會繼續下載

@@ -59,7 +59,6 @@ jobs:
           sed -i -E 's/(applicationId[ =]*)"com\.gary\.m3u8_downloader"/\1"com.leavjenn.m3u8downloader"/' "$G"
           grep -n applicationId "$G"
           grep -q 'com.leavjenn.m3u8downloader' "$G"
-          sed -i 's/android:label="M3U8 下載器"/android:label="M3U8 下載器 LJ相容"/' android/app/src/main/AndroidManifest.xml
           flutter build apk --release --dart-define=FLAVOR=lj
           cp build/app/outputs/flutter-apk/app-release.apk M3U8-Downloader-LJ.apk
 
