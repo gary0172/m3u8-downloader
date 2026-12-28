@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'hls.dart';
+import 'rapidgator.dart';
 import 'settings.dart';
 import 'settings_page.dart';
 import 'updater.dart';
@@ -128,7 +129,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       final clip = await Clipboard.getData(Clipboard.kTextPlain);
       final u = _extractUrl(clip?.text ?? '');
-      if (u != null && u.contains('.m3u8') && mounted) {
+      if (u != null && (u.contains('.m3u8') ||
+              isRapidgatorUrl(Uri.tryParse(u) ?? Uri())) &&
+          mounted) {
         setState(() => _url.text = u);
       }
     } catch (_) {}
@@ -244,6 +247,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     FocusScope.of(context).unfocus();
     unawaited(_native('requestNotificationPermission'));
+    if (isRapidgatorUrl(uri)) {
+      // 開啟內建瀏覽器，由使用者完成免費下載流程
+      try {
+        await nativeChannel.invokeMethod('openRapidgator', {'url': '$uri'});
+      } on PlatformException catch (e) {
+        _toast(e.message ?? '無法開啟 Rapidgator');
+      }
+      return;
+    }
     setState(() => _parsing = true);
     final dl = HlsDownloader(_buildHeaders());
     var started = false;
@@ -512,7 +524,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             minLines: 1,
             maxLines: 3,
             decoration: InputDecoration(
-              labelText: 'm3u8 網址',
+              labelText: 'm3u8 或 Rapidgator 網址',
               border: const OutlineInputBorder(),
               suffixIcon: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -583,11 +595,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             label: Text(_parsing ? '解析中…' : '解析並下載'),
           ),
           const SizedBox(height: 16),
+          RapidgatorDownloads(settings: widget.settings),
           if (_tasks.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: Text(
-                '貼上 m3u8 網址後按「解析並下載」。\n切到背景或鎖定螢幕也會持續下載。\n儲存位置與主題可在右上角「設定」變更（預設 Download/M3U8）。',
+                '貼上 m3u8 或 Rapidgator 網址後按「解析並下載」。\n切到背景或鎖定螢幕也會持續下載。\n儲存位置與主題可在右上角「設定」變更（預設 Download/M3U8）。',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),

@@ -21,6 +21,14 @@ class Settings extends ChangeNotifier {
   /// 外部 App 呼叫紀錄（最新在前，最多 20 筆），用於確認對方傳了什麼
   List<String> intentLogs = [];
 
+  /// 已從清單移除的 Rapidgator 下載 ID（檔案保留）
+  Set<String> hiddenDownloads = {};
+
+  void hideDownload(int id) {
+    hiddenDownloads.add('$id');
+    _p.setStringList('hiddenDownloads', hiddenDownloads.toList());
+  }
+
   Future<void> addIntentLog(Map<String, dynamic> m) async {
     final n = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
@@ -64,6 +72,7 @@ class Settings extends ChangeNotifier {
     autoCheckUpdate = _p.getBool('autoUpdate') ?? true;
     outputMp4 = _p.getBool('outputMp4') ?? true;
     intentLogs = _p.getStringList('intentLogs') ?? [];
+    hiddenDownloads = (_p.getStringList('hiddenDownloads') ?? []).toSet();
   }
 
   void setAutoCheck(bool v) {

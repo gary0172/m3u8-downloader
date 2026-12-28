@@ -1,1 +1,3 @@
-- 變更：LJ 相容版的桌面名稱改為「M3U8 下載器」（與一般版相同）；版本別可在「設定 → 更新」查看
+- 新增：可貼上 Rapidgator 網址（rapidgator.net / rg.to），在內建瀏覽器完成倒數與 CAPTCHA 後，由系統 DownloadManager 背景下載到 Download/M3U8
+- 首頁顯示 Rapidgator 下載進度，可取消；完成項目移除時保留檔案
+- 不繞過 Rapidgator 的免費下載限制

@@ -1,5 +1,6 @@
 package com.gary.m3u8_downloader
 
+import android.app.DownloadManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -55,6 +56,33 @@ object NativeBridge {
                                 result.error("OPEN_FAILED", "無法開啟連結：${e.message}", null)
                             }
                         }
+                    }
+
+                    "openRapidgator" -> {
+                        val url = call.argument<String>("url")
+                        if (url == null) {
+                            result.error("BAD_ARGS", "缺少網址", null)
+                        } else {
+                            try {
+                                // 由目前畫面開啟（同一個 task），關閉後才會回到主畫面
+                                val a = MainActivity.current
+                                val i = Intent(a ?: ctx, RapidgatorActivity::class.java)
+                                    .putExtra("url", url)
+                                if (a == null) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                (a ?: ctx).startActivity(i)
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("OPEN_FAILED", "無法開啟頁面：${e.message}", null)
+                            }
+                        }
+                    }
+
+                    "listDownloads" -> result.success(listDownloads(ctx))
+
+                    "removeDownload" -> {
+                        val id = call.argument<Number>("id")?.toLong()
+                        if (id != null) downloadManager(ctx).remove(id)
+                        result.success(null)
                     }
 
                     "startService" -> {
@@ -175,6 +203,37 @@ object NativeBridge {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun downloadManager(ctx: Context) =
+        ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+
+    /** 本 App 透過 DownloadManager 建立的下載，最新在前 */
+    private fun listDownloads(ctx: Context): List<Map<String, Any>> {
+        val out = ArrayList<Map<String, Any>>()
+        downloadManager(ctx).query(DownloadManager.Query())?.use { c ->
+            fun col(name: String) = c.getColumnIndexOrThrow(name)
+            while (c.moveToNext()) {
+                val status = when (c.getInt(col(DownloadManager.COLUMN_STATUS))) {
+                    DownloadManager.STATUS_SUCCESSFUL -> "done"
+                    DownloadManager.STATUS_FAILED -> "failed"
+                    DownloadManager.STATUS_PAUSED -> "paused"
+                    DownloadManager.STATUS_PENDING -> "pending"
+                    else -> "running"
+                }
+                out.add(
+                    mapOf(
+                        "id" to c.getLong(col(DownloadManager.COLUMN_ID)),
+                        "title" to (c.getString(col(DownloadManager.COLUMN_TITLE)) ?: ""),
+                        "status" to status,
+                        "reason" to c.getInt(col(DownloadManager.COLUMN_REASON)),
+                        "done" to c.getLong(col(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                        "total" to c.getLong(col(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    )
+                )
+            }
+        }
+        return out.sortedByDescending { it["id"] as Long }
     }
 
     /** 存到使用者用 SAF 選的資料夾，回傳實際建立的檔名 */

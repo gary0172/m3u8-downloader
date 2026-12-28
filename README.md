@@ -8,6 +8,7 @@
 3. 也可在 **Actions → Build APK → Artifacts** 下載。
 
 ## 版本紀錄
+- **v1.7**：支援貼上 Rapidgator 網址（內建瀏覽器完成免費下載流程，系統 DownloadManager 背景下載）
 - **v1.6**：LJ 相容版桌面名稱改為「M3U8 下載器」
 - **v1.5**：外部 App 連動（通用 intent 接收、LJ 相容版 APK、接收紀錄）
 - **v1.4**：TS 自動轉 MP4（MediaExtractor + MediaMuxer 重新封裝），修正快轉灰畫面；新增輸出格式設定
@@ -27,6 +28,13 @@
 - 儲存位置可在「設定」選擇任意資料夾，預設 `Download/M3U8/`
 - 主題可選跟隨系統 / 淺色 / 深色
 
+## Rapidgator 免費下載
+1. 貼上（或分享）`rapidgator.net` / `rg.to` 檔案網址，按「解析並下載」。
+2. 在內建瀏覽器選擇免費下載，自行等待倒數並完成 CAPTCHA，點下載按鈕。
+3. App 交給系統 DownloadManager 下載到 `Download/M3U8/`（不套用設定裡的自訂資料夾）。
+
+App 不繞過 Rapidgator 的等待時間、CAPTCHA、速度或流量限制；免費下載連結通常不支援續傳，中斷後需重新取得。
+
 ## 輸出格式
 - 一般 TS 串流：預設自動轉成 `.mp4`（不重新編碼）；可在設定改為保留 `.ts`；轉檔失敗自動改存 `.ts`
 - fMP4 串流：輸出 `.mp4`
@@ -42,6 +50,6 @@
 flutter create --platforms=android --org com.gary --project-name m3u8_downloader --no-pub /tmp/scaffold
 cp -r /tmp/scaffold/android android
 cp android_overlay/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-cp android_overlay/MainActivity.kt android/app/src/main/kotlin/com/gary/m3u8_downloader/MainActivity.kt
+cp android_overlay/*.kt android/app/src/main/kotlin/com/gary/m3u8_downloader/
 flutter pub get && flutter build apk --release
 ```

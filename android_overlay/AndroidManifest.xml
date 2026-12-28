@@ -69,6 +69,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Rapidgator 免費下載用的內建瀏覽器 -->
+        <activity
+            android:name=".RapidgatorActivity"
+            android:exported="false"
+            android:enableOnBackInvokedCallback="false"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"/>
+
         <!-- 背景下載用的前景服務 -->
         <service
             android:name=".DownloadService"
